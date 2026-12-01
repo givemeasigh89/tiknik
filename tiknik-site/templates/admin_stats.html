@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tiknik Admin — Stats</title>
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/site.css') }}">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500;600&family=Jost:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+  body { font-family: 'Jost', sans-serif; background: #F6F5F1; color: #3A3A3A; }
+  .wrap { max-width: 64rem; margin: 0 auto; padding: 2rem 1rem 4rem; display: flex; flex-direction: column; gap: 1.5rem; }
+  @media (min-width: 640px) { .wrap { padding: 2.5rem 1.5rem 5rem; } }
+  .top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 1rem; }
+  .brand { font-family: 'Cormorant Garamond', serif; font-size: 1.6rem; color: #1C1B19; }
+  .brand small { font-family: 'Jost', sans-serif; font-size: 11px; letter-spacing: .2em; text-transform: uppercase; color: #A48F66; margin-left: .5rem; }
+  .periods { display: flex; gap: .35rem; flex-wrap: wrap; }
+  .periods a, .back { font-size: 13px; padding: .45rem .8rem; border-radius: .5rem; border: 1px solid rgba(46,44,41,.18); color: #3A3A3A; }
+  .periods a.on { background: #2E2C29; color: #F6F5F1; border-color: #2E2C29; }
+  .card { background: rgba(255,255,255,.5); border: 1px solid rgba(46,44,41,.10); border-radius: 1rem; padding: 1.25rem; }
+  @media (min-width: 640px) { .card { padding: 1.5rem 1.75rem; } }
+  h2 { font-family: 'Cormorant Garamond', serif; font-size: 1.6rem; color: #1C1B19; margin-bottom: .25rem; }
+  .hint { font-size: 13px; color: rgba(58,58,58,.6); margin-bottom: 1rem; }
+  .kpis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
+  @media (min-width: 768px) { .kpis { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+  .kpi { background: rgba(255,255,255,.6); border: 1px solid rgba(46,44,41,.08); border-radius: .8rem; padding: .9rem 1rem; }
+  .kpi b { display: block; font-family: 'Cormorant Garamond', serif; font-size: 2.1rem; font-weight: 500; line-height: 1.1; color: #1C1B19;
+           font-variant-numeric: lining-nums tabular-nums; }
+  .kpi span { font-size: 12px; color: rgba(58,58,58,.7); }
+  .kpi em { display: block; font-style: normal; font-size: 11px; color: rgba(58,58,58,.5); margin-top: .2rem; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+  th { text-align: left; font-weight: 400; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: rgba(58,58,58,.55); padding: 0 .5rem .5rem 0; }
+  td { padding: .45rem .5rem .45rem 0; border-top: 1px solid rgba(46,44,41,.08); vertical-align: middle; }
+  td.num, th.num { text-align: right; white-space: nowrap; }
+  .bar { height: 8px; border-radius: 4px; background: #A48F66; min-width: 2px; }
+  .bar-track { background: rgba(46,44,41,.06); border-radius: 4px; }
+  .cols { display: grid; gap: 1.5rem; }
+  @media (min-width: 900px) { .cols { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+  .muted { color: rgba(58,58,58,.45); }
+  .day-weekend td:first-child { color: #A48F66; }
+  a.item { color: #1C1B19; border-bottom: 1px solid rgba(28,27,25,.25); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <div class="brand">Tiknik <small>Stats</small></div>
+    <div class="periods">
+      {% for d, label in [(7, '7 days'), (30, '30 days'), (90, '90 days'), (365, 'Year')] %}
+        <a href="?days={{ d }}" class="{{ 'on' if d == days }}">{{ label }}</a>
+      {% endfor %}
+      <a href="{{ url_for('admin') }}" class="back">← Admin</a>
+    </div>
+  </div>
+
+  <section class="card">
+    <h2>Last {{ days }} days</h2>
+    <p class="hint">Counted by the site itself, without cookies. Robots and your own visits while signed in to the admin are not counted.
+      A visitor is counted once a day: someone who comes back on two days counts as two visits.</p>
+    <div class="kpis">
+      <div class="kpi"><b>{{ totals.visitors }}</b><span>Visitors</span><em>{{ totals.views }} page views</em></div>
+      <div class="kpi"><b>{{ totals['items'] }}</b><span>Dresses opened</span><em>{{ '%.1f'|format(totals['items'] / totals.visitors) if totals.visitors else 0 }} per visitor</em></div>
+      <div class="kpi"><b>{{ totals.carts }}</b><span>Added to cart</span></div>
+      <div class="kpi"><b>{{ totals.requests }}</b><span>Requests</span><em>{{ totals.orders }} cart · {{ totals.inquiries }} fitting</em></div>
+      <div class="kpi"><b>{{ totals.rate }}%</b><span>Visitors who sent a request</span></div>
+    </div>
+  </section>
+
+  <div class="cols">
+    {% for title, rows, hint in [('Where they came from', sources, 'From the link they followed. “Direct / app” is a typed address or an app that hides it (WhatsApp often does).'),
+                                 ('Device', devices, ''), ('Language', langs, '')] %}
+      <section class="card">
+        <h2>{{ title }}</h2>
+        {% if hint %}<p class="hint">{{ hint }}</p>{% endif %}
+        {% if rows %}
+          <table>
+            {% for r in rows %}
+              <tr>
+                <td>{{ {'en': 'English', 'ru': 'Russian', 'hy': 'Armenian'}.get(r.name, r.name) }}</td>
+                <td style="width:40%"><div class="bar-track"><div class="bar" style="width: {{ r.pct }}%"></div></div></td>
+                <td class="num">{{ r.n }}</td>
+                <td class="num muted">{{ r.pct }}%</td>
+              </tr>
+            {% endfor %}
+          </table>
+        {% else %}<p class="muted">No visits yet.</p>{% endif %}
+      </section>
+    {% endfor %}
+  </div>
+
+  <section class="card">
+    <h2>Dresses</h2>
+    <p class="hint">How often each piece was opened, added to the cart, and named in a fitting request.</p>
+    {% if top %}
+      <table>
+        <tr><th>Piece</th><th class="num">Opened</th><th class="num">To cart</th><th class="num">Fitting requests</th></tr>
+        {% for r in top %}
+          <tr>
+            <td><a class="item" href="/item/{{ r.item_id }}" target="_blank">{{ r.name }}</a></td>
+            <td class="num">{{ r.opened }}</td>
+            <td class="num">{{ r.carted }}</td>
+            <td class="num">{{ r.asked }}</td>
+          </tr>
+        {% endfor %}
+      </table>
+    {% else %}<p class="muted">No dresses opened yet.</p>{% endif %}
+  </section>
+
+  <section class="card">
+    <h2>By day</h2>
+    <table>
+      <tr><th>Day</th><th>Visitors</th><th class="num"></th><th class="num">Page views</th><th class="num">Dresses opened</th></tr>
+      {% for r in daily %}
+        {% set wd = r.day|weekday %}
+        <tr class="{{ 'day-weekend' if wd >= 5 }}">
+          <td style="white-space:nowrap">{{ r.day[8:] }}.{{ r.day[5:7] }} <span class="muted">{{ ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'][wd] }}</span></td>
+          <td style="width:45%"><div class="bar-track"><div class="bar" style="width: {{ (100 * r.visitors / peak)|round(1) }}%"></div></div></td>
+          <td class="num">{{ r.visitors }}</td>
+          <td class="num">{{ r.views }}</td>
+          <td class="num">{{ r['items'] }}</td>
+        </tr>
+      {% endfor %}
+    </table>
+  </section>
+
+  <p class="hint">Tip: put <b>?utm_source=instagram</b> at the end of the site link in your Instagram profile
+    (https://tiknik.pythonanywhere.com/?utm_source=instagram), and the same with whatsapp or telegram in messages:
+    those visits will then show their source even when the app hides it.</p>
+</div>
+</body>
+</html>

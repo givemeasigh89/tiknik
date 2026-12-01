@@ -1,3 +1,4 @@
+import hashlib
 import hmac
 import itertools
 import json
@@ -7,6 +8,8 @@ import secrets
 import sqlite3
 import subprocess
 import time
+from datetime import datetime, timedelta, timezone
+from urllib.parse import urlparse
 
 from flask import Flask, abort, g, jsonify, make_response, redirect, render_template, request, session, url_for, flash
 from werkzeug.utils import secure_filename
@@ -252,6 +255,24 @@ def init_db():
             created_at TEXT DEFAULT CURRENT_TIMESTAMP
         )"""
     )
+
+    # Visitor statistics, our own and without cookies: one row per page view, dress opened, or
+    # "added to cart". A visitor is a hash of their address and browser with a salt that changes
+    # every day, so nobody can be followed from one day to the next and nothing personal is kept.
+    db.execute(
+        """CREATE TABLE IF NOT EXISTS hits (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            day TEXT NOT NULL,
+            visitor TEXT NOT NULL,
+            event TEXT NOT NULL,
+            item_id INTEGER,
+            source TEXT,
+            device TEXT,
+            lang TEXT,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )"""
+    )
+    db.execute("CREATE INDEX IF NOT EXISTS hits_day ON hits (day, event)")
 
     # Client reviews; shown on the site only once approved in /admin.
     db.execute(
@@ -782,6 +803,135 @@ def image_kind(head):
     if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
         return "webp"
     return None
+
+
+# ---------------------------------------------------------------------------
+# Statistics: the site counts its own visits (no Google Analytics, no cookies)
+# ---------------------------------------------------------------------------
+
+BOT_UA = re.compile(r"bot|crawl|spider|slurp|headless|preview|facebookexternalhit|whatsapp|telegram|python|curl|wget|"
+                    r"lighthouse|pingdom|uptime|monitor|scan", re.I)
+SOURCES = [("instagram", "Instagram"), ("facebook", "Facebook"), ("fb.", "Facebook"), ("google", "Google"),
+           ("yandex", "Yandex"), ("bing", "Bing"), ("t.me", "Telegram"), ("telegram", "Telegram"),
+           ("whatsapp", "WhatsApp"), ("wa.me", "WhatsApp"), ("pinterest", "Pinterest"), ("pin.it", "Pinterest"),
+           ("tiktok", "TikTok"), ("youtube", "YouTube"), ("vk.com", "VK")]
+
+
+@app.template_filter("weekday")
+def weekday_filter(day):
+    return datetime.strptime(day, "%Y-%m-%d").weekday()
+
+
+def yerevan_today():
+    return (datetime.now(timezone.utc) + timedelta(hours=4)).strftime("%Y-%m-%d")
+
+
+def traffic_source(referrer, utm):
+    """Where a visit came from: ?utm_source=… if the link has one, otherwise the referring site."""
+    text = (utm or "").strip().lower()
+    if not text:
+        host = (urlparse(referrer or "").hostname or "").lower()
+        if not host:
+            return "Direct / app"
+        if host.endswith(request.host.split(":")[0]):
+            return "Internal"
+        text = host
+    for needle, name in SOURCES:
+        if needle in text:
+            return name
+    return text[:60]
+
+
+def device_of(ua):
+    if re.search(r"ipad|tablet", ua, re.I) or (re.search(r"android", ua, re.I) and not re.search(r"mobile", ua, re.I)):
+        return "Tablet"
+    if re.search(r"mobi|iphone|android", ua, re.I):
+        return "Phone"
+    return "Computer"
+
+
+@app.route("/api/hit", methods=["POST"])
+def api_hit():
+    ua = request.headers.get("User-Agent", "")
+    if admin_logged_in() or not ua or BOT_UA.search(ua) or too_many_posts("hit", 120, 600):
+        return "", 204
+    data = request.get_json(silent=True, force=True) or {}
+    event = data.get("event")
+    if event not in ("view", "item", "cart"):
+        return "", 204
+    db = get_db()
+    day = yerevan_today()
+    ip = request.headers.get("X-Real-IP") or request.remote_addr or "?"
+    salt = get_setting(db, "stats_salt", "")
+    if not salt:
+        salt = secrets.token_hex(16)
+        db.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('stats_salt', ?)", (salt,))
+    visitor = hashlib.sha256(f"{salt}|{day}|{ip}|{ua}".encode()).hexdigest()[:16]
+    lang = data.get("lang") if data.get("lang") in LANGS else None
+    db.execute("INSERT INTO hits (day, visitor, event, item_id, source, device, lang) VALUES (?,?,?,?,?,?,?)",
+               (day, visitor, event, existing_item_id(db, data.get("item_id")),
+                traffic_source(data.get("ref"), data.get("utm")) if event == "view" else None,
+                device_of(ua), lang))
+    if secrets.randbelow(300) == 0:  # now and then, forget visits older than about 13 months
+        db.execute("DELETE FROM hits WHERE day < ?", ((datetime.now(timezone.utc) - timedelta(days=400)).strftime("%Y-%m-%d"),))
+    db.commit()
+    return "", 204
+
+
+@app.route("/admin/stats")
+def admin_stats():
+    if not admin_logged_in():
+        return redirect(url_for("admin_login"))
+    db = get_db()
+    days = request.args.get("days", "30")
+    days = int(days) if days in ("7", "30", "90", "365") else 30
+    today = datetime.strptime(yerevan_today(), "%Y-%m-%d")
+    start = (today - timedelta(days=days - 1)).strftime("%Y-%m-%d")
+
+    def one(sql, *args):
+        return db.execute(sql, args).fetchone()[0] or 0
+
+    # A visitor's first page view of the day tells where they came from, on what, in which language.
+    first_views = "SELECT MIN(id) AS id FROM hits WHERE event = 'view' AND day >= ? GROUP BY day, visitor"
+
+    def breakdown(column):
+        rows = db.execute(f"SELECT COALESCE(h.{column}, '—') AS k, COUNT(*) AS n FROM hits h "
+                          f"JOIN ({first_views}) f ON f.id = h.id GROUP BY k ORDER BY n DESC", (start,)).fetchall()
+        total = sum(r["n"] for r in rows) or 1
+        return [{"name": r["k"], "n": r["n"], "pct": round(100 * r["n"] / total)} for r in rows]
+
+    totals = {
+        "visitors": one("SELECT COUNT(*) FROM (SELECT 1 FROM hits WHERE event = 'view' AND day >= ? GROUP BY day, visitor)", start),
+        "views": one("SELECT COUNT(*) FROM hits WHERE event = 'view' AND day >= ?", start),
+        "items": one("SELECT COUNT(*) FROM hits WHERE event = 'item' AND day >= ?", start),
+        "carts": one("SELECT COUNT(*) FROM hits WHERE event = 'cart' AND day >= ?", start),
+        "orders": one("SELECT COUNT(*) FROM orders WHERE created_at >= ?", start),
+        "inquiries": one("SELECT COUNT(*) FROM inquiries WHERE created_at >= ?", start),
+    }
+    totals["requests"] = totals["orders"] + totals["inquiries"]
+    totals["rate"] = round(100 * totals["requests"] / totals["visitors"], 1) if totals["visitors"] else 0
+
+    per_day = {r["day"]: dict(r) for r in db.execute(
+        "SELECT day, COUNT(DISTINCT CASE WHEN event = 'view' THEN visitor END) AS visitors, "
+        "SUM(event = 'view') AS views, SUM(event = 'item') AS items FROM hits WHERE day >= ? GROUP BY day", (start,))}
+    daily = []
+    for k in range(days):
+        d = (today - timedelta(days=k)).strftime("%Y-%m-%d")
+        row = per_day.get(d, {})
+        daily.append({"day": d, "visitors": row.get("visitors") or 0, "views": row.get("views") or 0, "items": row.get("items") or 0})
+    peak = max([r["visitors"] for r in daily] + [1])
+
+    top = [dict(r) for r in db.execute(
+        "SELECT h.item_id, i.name, SUM(h.event = 'item') AS opened, SUM(h.event = 'cart') AS carted "
+        "FROM hits h JOIN items i ON i.id = h.item_id WHERE h.day >= ? AND h.item_id IS NOT NULL "
+        "GROUP BY h.item_id ORDER BY opened DESC, carted DESC LIMIT 15", (start,))]
+    asked = {r["item_id"]: r["n"] for r in db.execute(
+        "SELECT item_id, COUNT(*) AS n FROM inquiries WHERE created_at >= ? AND item_id IS NOT NULL GROUP BY item_id", (start,))}
+    for r in top:
+        r["asked"] = asked.get(r["item_id"], 0)
+
+    return render_template("admin_stats.html", days=days, start=start, totals=totals, daily=daily, peak=peak,
+                           sources=breakdown("source"), devices=breakdown("device"), langs=breakdown("lang"), top=top)
 
 
 @app.route("/api/reviews")

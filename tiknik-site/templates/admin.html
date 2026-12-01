@@ -69,12 +69,14 @@
         <a href="#rates" class="hover:text-charcoal">Rates</a>
         <a href="#reviews" class="hover:text-charcoal">Reviews</a>
         <a href="#contacts" class="hover:text-charcoal">Contacts</a>
+        <a href="{{ url_for('admin_stats') }}" class="text-charcoal font-medium hover:text-gold">Stats</a>
       </nav>
       <div class="flex items-center gap-1 text-sm">
         <span class="hidden lg:inline whitespace-nowrap text-xs mr-2 {{ 'text-[#9b2c2c]' if uploads_mb > 350 else 'text-ink/45' }}"
               title="Photos and videos take {{ '%.0f'|format(uploads_mb) }} MB. The free PythonAnywhere plan has 512 MB in total, including the site's code.">
           Uploads {{ '%.0f'|format(uploads_mb) }} MB / 512
         </span>
+        <a href="{{ url_for('admin_stats') }}" class="btn btn-ghost !py-1.5 md:hidden">Stats</a>
         <a href="/" target="_blank" class="btn btn-ghost !py-1.5">View site ↗</a>
         <a href="{{ url_for('admin_logout') }}" class="btn !py-1.5 text-ink/60 hover:text-charcoal">Sign out</a>
       </div>

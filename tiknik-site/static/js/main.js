@@ -24,6 +24,29 @@
     return (I18N[cardLang] || {})[key] || fallback;
   }
 
+  // Our own visit statistics (shown in /admin/stats): a page view, a dress opened, "added to cart".
+  // No cookies; the server keeps only a daily-changing hash of the visitor.
+  var trackedItems = {};
+  function track(event, itemId) {
+    try {
+      if (event === "item") {
+        if (trackedItems[itemId]) return;
+        trackedItems[itemId] = 1;
+      }
+      var params = new URLSearchParams(location.search);
+      var body = JSON.stringify({
+        event: event,
+        item_id: itemId || null,
+        lang: LANG,
+        ref: event === "view" ? document.referrer : "",
+        utm: event === "view" ? params.get("utm_source") || "" : "",
+      });
+      if (navigator.sendBeacon) navigator.sendBeacon("/api/hit", new Blob([body], { type: "application/json" }));
+      else fetch("/api/hit", { method: "POST", headers: { "Content-Type": "application/json" }, body: body, keepalive: true });
+    } catch (e) {}
+  }
+  track("view");
+
   var ICONS = {
     corsets:
       '<path d="M8 4c-1.3 3-1.3 5 0 8s1.3 5 0 8"/><path d="M16 4c1.3 3 1.3 5 0 8s-1.3 5 0 8"/><path d="M8 4h8"/><path d="M8 20h8"/><path d="M10 8h4"/><path d="M10 12h4"/><path d="M10 16h4"/>',
@@ -629,6 +652,7 @@
   function openProduct(id, keepList, startPhoto, sourceEl) {
     var item = findItem(items, id);
     if (!item) return;
+    track("item", id);
     var wasClosed = overlay.classList.contains("translate-x-full");
 
     if (!keepList) {
@@ -1632,7 +1656,10 @@
   }
 
   function addToCart(id, kind) {
-    if (cartIndex(id, kind) === -1) cart.push({ id: id, kind: kind, days: 1 });
+    if (cartIndex(id, kind) === -1) {
+      cart.push({ id: id, kind: kind, days: 1 });
+      track("cart", id);
+    }
     saveCart();
     updateCartCount(true);
     if (currentOpenItem) renderProductCart(currentOpenItem);
