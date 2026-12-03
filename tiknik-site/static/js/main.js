@@ -620,6 +620,22 @@
     delivery.textContent = item.delivery || "";
     delivery.classList.toggle("hidden", !item.delivery);
     document.getElementById("product-delivery-default").classList.toggle("hidden", !!item.delivery);
+    // "Rental": the terms from /admin, for pieces that can be rented. A blank line starts a new
+    // paragraph; a short line without a full stop is a subheading.
+    var rentalTexts = window.TIKNIK_RENTAL || {};
+    var rentalText = (rentalTexts[cardLang] || rentalTexts.en || "").trim();
+    var rentable = (item.mode === "Rent" || item.mode === "Both") && !item.sold;
+    document.getElementById("product-rental-section").classList.toggle("hidden", !rentable || !rentalText);
+    document.getElementById("product-rental").innerHTML = rentalText
+      .split(/\n\s*\n/)
+      .map(function (block) {
+        block = block.trim();
+        var heading = block.indexOf("\n") === -1 && block.length < 80 && !/[.!?:։…]$/.test(block);
+        return heading
+          ? '<p class="font-serif text-lg text-charcoal pt-1">' + esc(block) + "</p>"
+          : '<p class="whitespace-pre-line">' + esc(block) + "</p>";
+      })
+      .join("");
     var craft = [];
     if (item.hours) craft.push(t("handmade_hours", "About {n} hours of handwork").replace("{n}", item.hours));
     if (item.edition === 1) craft.push(t("edition_one", "One of a kind"));

@@ -349,6 +349,7 @@ UI = {
     "pdp_piece": {"en": "The piece", "ru": "Об изделии", "hy": "Զգեստի մասին"},
     "pdp_details": {"en": "Details", "ru": "Детали", "hy": "Մանրամասներ"},
     "pdp_delivery": {"en": "Fittings & delivery", "ru": "Примерки и доставка", "hy": "Փորձեր և առաքում"},
+    "pdp_rental": {"en": "Rental", "ru": "Аренда", "hy": "Վարձույթ"},
     "link_copied": {"en": "Link copied", "ru": "Ссылка скопирована", "hy": "Հղումը պատճենված է"},
 
     # Delivery: three facts (all already stated elsewhere on the site)
@@ -478,7 +479,7 @@ JS_KEYS = (
     "back_to_catalog", "prev_item", "next_item", "cta_book_quote", "dial_hint",
     "add_to_cart", "add_buy", "add_rent", "in_cart", "sold_out", "cart_buy_label", "cart_rent_label", "cart_day", "cart_days",
     "cart_sent", "cart_remove", "busy_error", "review_thanks", "review_more", "review_dress", "review_all", "review_dress_photo", "review_read", "prev", "next",
-    "card_or_rent", "card_rental", "collection", "pdp_piece", "pdp_details", "pdp_delivery", "toast_added", "toast_view", "cart_size", "size_error", "made_to_order", "vintage_lace", "pdp_note", "prices_in", "prefs_change", "dial_lang", "dial_cur",
+    "card_or_rent", "card_rental", "collection", "pdp_piece", "pdp_details", "pdp_delivery", "pdp_rental", "toast_added", "toast_view", "cart_size", "size_error", "made_to_order", "vintage_lace", "pdp_note", "prices_in", "prefs_change", "dial_lang", "dial_cur",
     "delivery_f1_title", "delivery_f1_text", "delivery_f2_title", "delivery_f2_text", "delivery_f3_title", "delivery_f3_text",
     "handmade_hours", "edition_one", "edition_n", "share", "link_copied",
     "price_on_request", "per_day", "mode_Rent", "mode_Sale", "mode_Both", "mode_Custom",

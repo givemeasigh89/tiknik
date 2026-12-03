@@ -16,6 +16,7 @@ from werkzeug.utils import secure_filename
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 import content_translations
+from rental_terms import RENTAL_TERMS_DEFAULT
 from i18n import JS_KEYS, LANG_LABELS, LANGS, translator
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -303,6 +304,9 @@ def init_db():
     db.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('usd_rate', '400')")
     db.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('rub_rate', '4.2')")
     db.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('instagram', ?)", (DEFAULT_INSTAGRAM,))
+    # Rental terms (the "Rental" part of a rentable piece's card), edited in /admin.
+    for lang, text in RENTAL_TERMS_DEFAULT.items():
+        db.execute("INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)", (f"rental_text_{lang}", text))
     db.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('whatsapp', '')")
     db.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('motion', '1')")
     db.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('hours', '')")
@@ -614,6 +618,7 @@ def index(lang=None, item_id=None):
         rub_rate=get_setting(db, "rub_rate", "4.2"),
         instagram=get_setting(db, "instagram", DEFAULT_INSTAGRAM),
         whatsapp=get_setting(db, "whatsapp", ""),
+        rental_texts={l: get_setting(db, f"rental_text_{l}", "") for l in LANGS},
         has_reviews=bool(db.execute("SELECT 1 FROM reviews WHERE status = 'approved' LIMIT 1").fetchone()),
         motion=get_setting(db, "motion", "1") == "1",
     ))
@@ -1095,6 +1100,7 @@ def admin():
         default_params=[LEGACY_ATTR_LABELS["en"][a] for a in ATTRS],
         usd_rate=usd_rate,
         rub_rate=rub_rate,
+        rental_texts={l: get_setting(db, f"rental_text_{l}", "") for l in LANGS},
     )
 
 
@@ -1543,6 +1549,20 @@ def admin_motion():
     db.commit()
     flash("Animations are on." if on else "Animations are off — the site is back to the plain version.", "ok")
     return back_to_admin("motion")
+
+
+@app.route("/admin/rental", methods=["POST"])
+def admin_rental():
+    if not admin_logged_in():
+        return redirect(url_for("admin_login"))
+    db = get_db()
+    for lang in LANGS:
+        text = (request.form.get(f"rental_text_{lang}") or "").replace("\r\n", "\n").strip()[:8000]
+        db.execute("INSERT INTO settings (key, value) VALUES (?, ?) "
+                   "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (f"rental_text_{lang}", text))
+    db.commit()
+    flash("Rental terms saved.", "ok")
+    return back_to_admin("rental")
 
 
 @app.route("/admin/contacts", methods=["POST"])

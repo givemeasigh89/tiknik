@@ -1221,6 +1221,11 @@
             <summary><span data-t="pdp_piece">{{ t('pdp_piece') }}</span></summary>
             <p id="product-description" class="pdp-body whitespace-pre-line"></p>
           </details>
+          <!-- Rental terms, for pieces that can be rented; the text is edited in /admin (Rental terms) -->
+          <details class="pdp-section hidden" id="product-rental-section">
+            <summary><span data-t="pdp_rental">{{ t('pdp_rental') }}</span></summary>
+            <div id="product-rental" class="pdp-body space-y-3"></div>
+          </details>
           <details class="pdp-section">
             <summary><span data-t="pdp_delivery">{{ t('pdp_delivery') }}</span></summary>
             <p id="product-delivery" class="pdp-body whitespace-pre-line hidden"></p>
@@ -1252,6 +1257,7 @@
   window.TIKNIK_LANGS = {{ langs|list|tojson }};
   window.TIKNIK_LANG_LABELS = {{ lang_labels|tojson }};
   window.TIKNIK_CATEGORIES = {{ categories|tojson }};
+  window.TIKNIK_RENTAL = {{ rental_texts|tojson }};
   window.TIKNIK_RATES = { USD: {{ usd_rate|float }}, RUB: {{ rub_rate|float }} };
 </script>
 <script src="{{ url_for('static', filename='js/main.js') }}"></script>

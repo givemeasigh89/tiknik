@@ -68,6 +68,7 @@
         <a href="#add-item" class="hover:text-charcoal">Add item</a>
         <a href="#items" class="hover:text-charcoal">Items</a>
         <a href="#rates" class="hover:text-charcoal">Rates</a>
+        <a href="#rental" class="hover:text-charcoal">Rental</a>
         <a href="#reviews" class="hover:text-charcoal">Reviews</a>
         <a href="#contacts" class="hover:text-charcoal">Contacts</a>
         <a href="{{ url_for('admin_stats') }}" class="text-charcoal font-medium hover:text-gold">Stats</a>
@@ -505,6 +506,25 @@
           <input name="rub_rate" type="number" step="0.01" min="0.01" value="{{ rub_rate }}" required class="field w-28"> ֏
         </label>
         <button type="submit" class="btn btn-dark">Save rates</button>
+      </form>
+    </section>
+
+    <!-- ===================== Rental terms ===================== -->
+    <section id="rental" class="card p-5 sm:p-7">
+      <h2 class="font-serif text-3xl text-charcoal">Rental terms</h2>
+      <p class="text-sm text-ink/55 mt-1 mb-5 max-w-xl">
+        Shown as “Rental” in the card of every piece that can be rented (not on sold pieces).
+        Leave an empty line between paragraphs. A short line without a full stop becomes a subheading.
+        An empty language shows the English text.
+      </p>
+      <form method="POST" action="{{ url_for('admin_rental') }}" class="flex flex-col gap-4">
+        {% for l, label in [('en', 'English'), ('ru', 'Russian'), ('hy', 'Armenian')] %}
+          <label class="flex flex-col gap-1.5 text-sm">
+            <span class="text-ink/70">{{ label }}</span>
+            <textarea name="rental_text_{{ l }}" rows="10" class="field leading-relaxed">{{ rental_texts[l] }}</textarea>
+          </label>
+        {% endfor %}
+        <div><button type="submit" class="btn btn-dark">Save rental terms</button></div>
       </form>
     </section>
 
