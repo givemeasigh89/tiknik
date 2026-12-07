@@ -1027,20 +1027,27 @@ import urllib.request
 
 
 def tg_settings(db):
-    return {k: get_setting(db, k, "") for k in ("tg_token", "tg_chat", "tg_orders", "tg_inquiries", "tg_reviews", "tg_digest")}
+    return {k: get_setting(db, k, "") for k in ("tg_token", "tg_chat", "tg_relay", "tg_orders", "tg_inquiries", "tg_reviews", "tg_digest")}
 
 
-def tg_call(token, method, params=None, timeout=10):
-    """One Telegram Bot API call; returns the decoded answer (raises on network errors)."""
-    data = urllib.parse.urlencode(params or {}).encode()
-    req = urllib.request.Request(f"https://api.telegram.org/bot{token}/{method}", data=data)
+def tg_call(token, method, params=None, timeout=10, relay=""):
+    """One Telegram Bot API call; returns the decoded answer (raises on network errors).
+    With `relay` (a Google Apps Script web app URL) the call goes through it, because the free
+    PythonAnywhere proxy can't reach api.telegram.org."""
+    if relay:
+        body = json.dumps({"token": token, "method": method, "params": params or {}}).encode()
+        req = urllib.request.Request(relay, data=body, headers={"Content-Type": "application/json"})
+        timeout = max(timeout, 25)
+    else:
+        data = urllib.parse.urlencode(params or {}).encode()
+        req = urllib.request.Request(f"https://api.telegram.org/bot{token}/{method}", data=data)
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return json.loads(resp.read().decode())
 
 
-def tg_send_now(token, chat, text):
+def tg_send_now(token, chat, text, relay=""):
     return tg_call(token, "sendMessage", {"chat_id": chat, "text": text, "parse_mode": "HTML",
-                                          "disable_web_page_preview": "true"})
+                                          "disable_web_page_preview": "true"}, relay=relay)
 
 
 def tg_notify(db, kind, text):
@@ -1051,7 +1058,7 @@ def tg_notify(db, kind, text):
 
     def run():
         try:
-            tg_send_now(s["tg_token"], s["tg_chat"], text)
+            tg_send_now(s["tg_token"], s["tg_chat"], text, relay=s["tg_relay"])
         except Exception as e:  # Telegram being down must never break the site
             app.logger.warning("Telegram: %s", e)
 
@@ -1142,6 +1149,11 @@ def admin_telegram():
     chat = (request.form.get("tg_chat") or "").strip()
     if action == "save" or chat:
         put("tg_chat", chat)
+    relay = (request.form.get("tg_relay") or "").strip()
+    if relay and not relay.startswith("https://script.google.com/"):
+        flash("The relay must be a Google Apps Script link (https://script.google.com/…).", "error")
+    else:
+        put("tg_relay", relay)
     for k in ("tg_orders", "tg_inquiries", "tg_reviews", "tg_digest"):
         if action == "save":
             put(k, "1" if request.form.get(k) else "0")
@@ -1151,7 +1163,7 @@ def admin_telegram():
     if action == "find":
         # The channel the bot was last added to or posted in (getUpdates shows channel posts).
         try:
-            res = tg_call(s["tg_token"], "getUpdates", {"allowed_updates": json.dumps(["channel_post", "my_chat_member"])})
+            res = tg_call(s["tg_token"], "getUpdates", {"allowed_updates": json.dumps(["channel_post", "my_chat_member"])}, relay=s["tg_relay"])
             chats = []
             for u in res.get("result", []):
                 c = (u.get("channel_post") or u.get("my_chat_member") or {}).get("chat")
@@ -1167,7 +1179,7 @@ def admin_telegram():
             flash(f"Telegram didn't answer: {e}. Check the bot token.", "error")
     elif action == "test":
         try:
-            res = tg_send_now(s["tg_token"], s["tg_chat"], "✓ Tiknik: уведомления с сайта подключены.")
+            res = tg_send_now(s["tg_token"], s["tg_chat"], "✓ Tiknik: уведомления с сайта подключены.", relay=s["tg_relay"])
             flash("Test message sent to the channel." if res.get("ok") else f"Telegram: {res.get('description')}", "ok" if res.get("ok") else "error")
         except Exception as e:
             flash(f"Couldn't send: {e}. Check the token and that the bot is an admin of the channel.", "error")

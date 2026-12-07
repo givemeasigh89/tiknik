@@ -549,6 +549,10 @@
           <span class="text-ink/70">Channel (filled in by “Find my channel”, or type @channelname)</span>
           <input name="tg_chat" value="{{ tg.tg_chat }}" class="field" placeholder="-100…">
         </label>
+        <label class="flex flex-col gap-1.5 text-sm">
+          <span class="text-ink/70">Relay (Google Apps Script link; only needed while the hosting can't reach Telegram directly)</span>
+          <input name="tg_relay" value="{{ tg.tg_relay }}" class="field" placeholder="https://script.google.com/macros/s/…/exec">
+        </label>
         <div class="flex flex-wrap gap-x-6 gap-y-2 text-sm">
           {% for k, label in [('tg_orders', 'Cart orders'), ('tg_inquiries', 'Fitting requests'), ('tg_reviews', 'New reviews'), ('tg_digest', 'Morning summary of visits')] %}
             <label class="inline-flex items-center gap-2"><input type="checkbox" name="{{ k }}" value="1" {{ 'checked' if tg[k] != '0' }}> {{ label }}</label>
