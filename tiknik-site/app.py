@@ -527,8 +527,12 @@ def google_site_verification():
     return "google-site-verification: googlebbfb4ceb7e414ab6.html", 200, {"Content-Type": "text/html; charset=utf-8"}
 
 
-def page_url(lang, item_id=None):
-    """The address of a page in a language: "/" or "/ru/", and "/item/12" or "/ru/item/12"."""
+def page_url(lang, item_id=None, category=None):
+    """The address of a page in a language: "/" or "/ru/", "/item/12" or "/ru/item/12",
+    "/collection/corsets" or "/ru/collection/corsets"."""
+    if category is not None:
+        return url_for("collection_page", slug=category, lang=lang, _external=True) if lang != "en" \
+            else url_for("collection_page", slug=category, _external=True)
     if item_id is None:
         return url_for("index", lang=None if lang == "en" else lang, _external=True)
     return url_for("item_page", item_id=item_id, lang=lang, _external=True) if lang != "en" \
@@ -539,15 +543,16 @@ def page_url(lang, item_id=None):
 def sitemap():
     """Every page for search engines: the home page and each piece, in all three languages."""
     db = get_db()
-    pages = [None] + [row["id"] for row in db.execute("SELECT id FROM items ORDER BY id")]
+    pages = [(None, None)] + [(None, slug) for slug in collections_with_items(db)] \
+        + [(row["id"], None) for row in db.execute("SELECT id FROM items ORDER BY id")]
     out = ['<?xml version="1.0" encoding="UTF-8"?>',
            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">']
-    for item_id in pages:
+    for item_id, cat in pages:
         for lang in LANGS:
-            out.append("<url><loc>%s</loc>" % page_url(lang, item_id))
+            out.append("<url><loc>%s</loc>" % page_url(lang, item_id, cat))
             for alt in LANGS:
-                out.append('<xhtml:link rel="alternate" hreflang="%s" href="%s"/>' % (alt, page_url(alt, item_id)))
-            out.append('<xhtml:link rel="alternate" hreflang="x-default" href="%s"/>' % page_url("en", item_id))
+                out.append('<xhtml:link rel="alternate" hreflang="%s" href="%s"/>' % (alt, page_url(alt, item_id, cat)))
+            out.append('<xhtml:link rel="alternate" hreflang="x-default" href="%s"/>' % page_url("en", item_id, cat))
             out.append("</url>")
     out.append("</urlset>")
     return "\n".join(out), 200, {"Content-Type": "application/xml; charset=utf-8"}
@@ -563,16 +568,50 @@ def item_page(item_id, lang="en"):
     return index(lang=None if lang == "en" else lang, item_id=item_id)
 
 
+def collections_with_items(db):
+    """The collections that have something in them (only these get their own page in the sitemap)."""
+    used = {r["category"] for r in db.execute("SELECT DISTINCT category FROM items")}
+    return [c["slug"] for c in get_categories(db) if c["slug"] in used]
+
+
+# Search-engine titles for a collection's page; {name} is the collection's name in that language.
+COLLECTION_TITLES = {
+    "rental": {"en": "Bridal Dress Rental in Yerevan | Tiknik",
+               "ru": "Прокат свадебных платьев в Ереване | Tiknik",
+               "hy": "Հարսանյաց զգեստների վարձույթ Երևանում | Tiknik"},
+    "made-to-order": {"en": "Made-to-Order Bridal Dresses in Yerevan | Tiknik",
+                      "ru": "Пошив свадебных платьев на заказ в Ереване | Tiknik",
+                      "hy": "Հարսանյաց զգեստների կարում պատվերով Երևանում | Tiknik"},
+    "*": {"en": "{name}, Handmade in Yerevan | Tiknik",
+          "ru": "{name} ручной работы в Ереване | Tiknik",
+          "hy": "{name}՝ ձեռքի աշխատանք, Երևան | Tiknik"},
+}
+COLLECTION_DESCRIPTION = {
+    "en": "{name} by Tiknik, a bridal atelier in Yerevan. Sewn by hand; buy, rent or order made to measure. Fittings in Yerevan, shipping worldwide.",
+    "ru": "{name} от ателье Tiknik в Ереване. Ручная работа: покупка, прокат или пошив по вашим меркам. Примерка в Ереване, доставка по миру.",
+    "hy": "{name}՝ Tiknik ատելյեից, Երևան։ Ձեռքի աշխատանք. գնում, վարձույթ կամ կարում՝ ձեր չափսերով։ Փորձ Երևանում, առաքում ամբողջ աշխարհով։",
+}
+
+
+@app.route("/collection/<slug>")
+@app.route("/<lang>/collection/<slug>")
+def collection_page(slug, lang="en"):
+    """A collection's own page (for search engines and links): the site with that tab chosen."""
+    if lang not in LANGS:
+        abort(404)
+    return index(lang=None if lang == "en" else lang, category=slug)
+
+
 @app.route("/")
 @app.route("/<lang>/")
-def index(lang=None, item_id=None):
+def index(lang=None, item_id=None, category=None):
     # English lives at "/", the others at "/ru/" and "/hy/".
     if lang is not None and lang not in LANGS[1:]:
         abort(404)
     if lang is None:
         # "/?lang=en" is the language switcher's English link: show English and remember it.
         # Otherwise send visitors to their remembered language, or on a first visit, their browser's.
-        if request.args.get("lang") != "en" and item_id is None:
+        if request.args.get("lang") != "en" and item_id is None and category is None:
             preferred = request.cookies.get("lang") or request.accept_languages.best_match(LANGS)
             if preferred in LANGS[1:]:
                 return redirect(url_for("index", lang=preferred))
@@ -590,22 +629,31 @@ def index(lang=None, item_id=None):
             abort(404)
         photo = db.execute("SELECT filename FROM item_photos WHERE item_id = ? AND kind = 'photo' "
                            "ORDER BY position LIMIT 1", (item_id,)).fetchone()
-        preview["title"] = f"{localized(it, 'name', lang)} — Tiknik"
+        preview["title"] = f"{localized(it, 'name', lang)} — Tiknik, " + {"en": "Yerevan", "ru": "Ереван", "hy": "Երևան"}[lang]
         preview["item"] = {"name": localized(it, "name", lang), "price": it["price"], "rent_price": it["rent_price"],
                            "mode": it["mode"], "sold": bool(it["sold"])}
         desc = (localized(it, "description", lang) or "").strip()
         preview["description"] = (desc[:180] + "…") if len(desc) > 180 else (desc or t("meta_description"))
         if photo:
             preview["image"] = url_for("static", filename="img/products/" + photo["filename"], _external=True)
+    if category is not None:
+        cat = next((c for c in public_categories(db, lang) if c["slug"] == category), None)
+        if not cat:
+            abort(404)
+        titles = COLLECTION_TITLES.get(category, COLLECTION_TITLES["*"])
+        preview["title"] = titles[lang].format(name=cat["name"])
+        preview["description"] = COLLECTION_DESCRIPTION[lang].format(name=cat["name"])
     preview["url"] = request.url
     # The one address of this page (no ?lang=…), and the same page in each language.
-    preview["canonical"] = page_url(lang, item_id)
-    preview["alternates"] = {l: page_url(l, item_id) for l in LANGS}
+    preview["canonical"] = page_url(lang, item_id, category)
+    preview["alternates"] = {l: page_url(l, item_id, category) for l in LANGS}
 
     resp = make_response(render_template(
         "index.html",
         preview=preview,
         open_item=item_id,
+        open_category=category,
+        collection_urls={c["slug"]: page_url(lang, category=c["slug"]) for c in get_categories(db)},
         hours=get_setting(db, "hours", ""),
         lang=lang,
         langs=LANGS,

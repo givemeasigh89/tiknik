@@ -411,7 +411,19 @@
     .then(function (data) {
       items = data;
       itemsByLang[LANG] = data;
+      // A collection's page (/collection/<slug>): start with that tab chosen, at the catalog.
+      var startTab = window.TIKNIK_OPEN_CATEGORY &&
+        document.querySelector('.tab-btn[data-category="' + window.TIKNIK_OPEN_CATEGORY + '"]');
+      if (startTab && !location.hash) {
+        tabs.forEach(function (b) { b.removeAttribute("data-active"); });
+        startTab.setAttribute("data-active", "true");
+        activeCategory = window.TIKNIK_OPEN_CATEGORY;
+      }
       render("load");
+      if (startTab && !location.hash) {
+        var catalogEl = document.getElementById("catalog");
+        if (catalogEl) catalogEl.scrollIntoView();
+      }
       fillItemSelects();
       // A shared /item/<id> link: show that piece (the address becomes the usual #item-<id> one).
       if (window.TIKNIK_OPEN_ITEM && !location.hash) {
@@ -1606,10 +1618,17 @@
   });
 
   // "Catalog → Corsets" opens the catalog with that tab chosen (the link itself scrolls there).
+  // Collection links are real addresses (/collection/corsets) for search engines; on the page they
+  // just choose the tab and scroll to the catalog.
   document.querySelectorAll(".js-cat-link").forEach(function (link) {
-    link.addEventListener("click", function () {
+    link.addEventListener("click", function (e) {
       var tab = document.querySelector('.tab-btn[data-category="' + link.getAttribute("data-cat") + '"]');
       if (tab) tab.click();
+      if (link.getAttribute("href").charAt(0) !== "#") {
+        e.preventDefault();
+        var cat = document.getElementById("catalog");
+        if (cat) cat.scrollIntoView({ behavior: "smooth" });
+      }
     });
   });
 

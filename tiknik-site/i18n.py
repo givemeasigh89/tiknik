@@ -10,14 +10,14 @@ LANG_LABELS = {"en": "EN", "ru": "RU", "hy": "ՀԱՅ"}
 UI = {
     # <head>
     "title": {
-        "en": "Tiknik | Bespoke Bridal & Couture",
-        "ru": "Tiknik | свадебные наряды и couture на заказ",
-        "hy": "Tiknik | հարսանյաց զգեստներ և couture՝ պատվերով",
+        "en": "Tiknik — Bridal Dresses & Corsets, Handmade in Yerevan",
+        "ru": "Tiknik — свадебные платья и корсеты ручной работы в Ереване",
+        "hy": "Tiknik — հարսանյաց զգեստներ և կորսետներ՝ ձեռքի աշխատանք, Երևան",
     },
     "meta_description": {
-        "en": "Tiknik: bespoke bridal corsets, gowns, veils and accessories. Rent or order made-to-measure.",
-        "ru": "Tiknik: свадебные корсеты, платья, фаты и аксессуары на заказ. Аренда или пошив по вашим меркам.",
-        "hy": "Tiknik. հարսանյաց կորսետներ, զգեստներ, քողեր և աքսեսուարներ՝ պատվերով։ Վարձույթ կամ կարում՝ ձեր չափսերով։",
+        "en": "Tiknik, a bridal atelier in Yerevan: wedding dresses, corsets, skirts and veils sewn by hand. Buy, rent or order made to measure. Fittings in Yerevan, shipping worldwide.",
+        "ru": "Ателье Tiknik в Ереване: свадебные платья, корсеты, юбки и фаты ручной работы. Покупка, прокат или пошив по вашим меркам. Примерка в Ереване, доставка по миру.",
+        "hy": "Tiknik ատելյե Երևանում. ձեռքով կարված հարսանյաց զգեստներ, կորսետներ, կիսաշրջազգեստներ և քողեր։ Գնում, վարձույթ կամ կարում՝ ձեր չափսերով։ Փորձ Երևանում, առաքում ամբողջ աշխարհով։",
     },
 
     # Header

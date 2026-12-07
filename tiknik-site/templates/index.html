@@ -463,7 +463,7 @@
   @media (min-width: 640px) { .site-footer { padding: 5rem 1.75rem 2.25rem; } }
   .ft { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 2.5rem; }
   .ft-mark { height: 120px; width: auto; }
-  .ft-cols { display: flex; gap: 3.5rem; font-size: 13px; line-height: 1.9; color: #1C1B19; }
+  .ft-cols { display: flex; flex-wrap: wrap; gap: 2rem 3.5rem; font-size: 13px; line-height: 1.9; color: #1C1B19; }
   .ft-cols a, .ft-cols button, .ft-cols p { display: block; text-align: left; }
   .ft-cols a:hover, .ft-cols button:hover { opacity: .6; }
   .ft-h { font-size: 12px; letter-spacing: .09em; text-transform: uppercase; margin-bottom: .6rem; }
@@ -834,7 +834,7 @@
       <a href="#catalog" data-cat="all" class="js-cat-link py-2.5 menu-main">{{ t('nav_catalog') }}</a>
       <div class="menu-sub flex flex-wrap gap-x-4 gap-y-1 pl-3 pb-2 text-sm text-ink/60">
         {% for cat in categories %}
-          <a href="#catalog" data-cat="{{ cat.slug }}" class="js-cat-link py-1">{{ cat.name }}</a>
+          <a href="{{ collection_urls[cat.slug] }}" data-cat="{{ cat.slug }}" class="js-cat-link py-1">{{ cat.name }}</a>
         {% endfor %}
       </div>
       <a href="#process" class="py-2.5 border-t border-line/40 menu-main">{{ t('nav_process') }}</a>
@@ -1060,6 +1060,12 @@
         <a href="#delivery">{{ t('nav_delivery') }}</a>
         <a href="#contact">{{ t('nav_contact') }}</a>
       </nav>
+      <nav>
+        <p class="ft-h">{{ t('nav_catalog') }}</p>
+        {% for cat in categories %}
+          <a href="{{ collection_urls[cat.slug] }}" data-cat="{{ cat.slug }}" class="js-cat-link">{{ cat.name }}</a>
+        {% endfor %}
+      </nav>
       <div>
         <p class="ft-h">Tiknik</p>
         <a href="{{ instagram }}" target="_blank" rel="noopener">Instagram</a>
@@ -1253,6 +1259,7 @@
 <script>
   window.TIKNIK_LANG = {{ lang|tojson }};
   window.TIKNIK_OPEN_ITEM = {{ open_item|tojson }};
+  window.TIKNIK_OPEN_CATEGORY = {{ open_category|tojson }};
   window.TIKNIK_I18N = {{ js_i18n|tojson }};
   window.TIKNIK_LANGS = {{ langs|list|tojson }};
   window.TIKNIK_LANG_LABELS = {{ lang_labels|tojson }};
