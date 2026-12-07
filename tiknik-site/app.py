@@ -574,7 +574,7 @@ def collections_with_items(db):
     return [c["slug"] for c in get_categories(db) if c["slug"] in used]
 
 
-# Search-engine titles for a collection's page; {name} is the collection's name in that language.
+# Search-engine titles for a collection's page (the wording people search for); {name} is the collection's name in that language.
 COLLECTION_TITLES = {
     "rental": {"en": "Bridal Dress Rental in Yerevan | Tiknik",
                "ru": "Прокат свадебных платьев в Ереване | Tiknik",
@@ -582,10 +582,14 @@ COLLECTION_TITLES = {
     "made-to-order": {"en": "Made-to-Order Bridal Dresses in Yerevan | Tiknik",
                       "ru": "Пошив свадебных платьев на заказ в Ереване | Tiknik",
                       "hy": "Հարսանյաց զգեստների կարում պատվերով Երևանում | Tiknik"},
+    "eveningwear": {"en": "Evening Dresses, Handmade in Yerevan | Tiknik",
+                    "ru": "Вечерние платья ручной работы в Ереване | Tiknik",
+                    "hy": "Երեկոյան զգեստներ՝ ձեռքի աշխատանք, Երևան | Tiknik"},
     "*": {"en": "{name}, Handmade in Yerevan | Tiknik",
           "ru": "{name} ручной работы в Ереване | Tiknik",
           "hy": "{name}՝ ձեռքի աշխատանք, Երևան | Tiknik"},
 }
+COLLECTION_TITLES["bespoke"] = COLLECTION_TITLES["made-to-order"]
 COLLECTION_DESCRIPTION = {
     "en": "{name} by Tiknik, a bridal atelier in Yerevan. Sewn by hand; buy, rent or order made to measure. Fittings in Yerevan, shipping worldwide.",
     "ru": "{name} от ателье Tiknik в Ереване. Ручная работа: покупка, прокат или пошив по вашим меркам. Примерка в Ереване, доставка по миру.",
