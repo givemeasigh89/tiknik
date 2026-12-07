@@ -69,6 +69,7 @@
         <a href="#items" class="hover:text-charcoal">Items</a>
         <a href="#rates" class="hover:text-charcoal">Rates</a>
         <a href="#rental" class="hover:text-charcoal">Rental</a>
+        <a href="#telegram" class="hover:text-charcoal">Telegram</a>
         <a href="#reviews" class="hover:text-charcoal">Reviews</a>
         <a href="#contacts" class="hover:text-charcoal">Contacts</a>
         <a href="{{ url_for('admin_stats') }}" class="text-charcoal font-medium hover:text-gold">Stats</a>
@@ -525,6 +526,39 @@
           </label>
         {% endfor %}
         <div><button type="submit" class="btn btn-dark">Save rental terms</button></div>
+      </form>
+    </section>
+
+    <!-- ===================== Telegram notifications ===================== -->
+    <section id="telegram" class="card p-5 sm:p-7">
+      <h2 class="font-serif text-3xl text-charcoal">Telegram notifications</h2>
+      <p class="text-sm text-ink/55 mt-1 mb-4 max-w-xl">
+        New orders, fitting requests and reviews arrive in your Telegram channel at once, and each morning a short summary of yesterday’s visits.
+      </p>
+      <ol class="text-sm text-ink/70 mb-5 max-w-xl list-decimal pl-5 space-y-1">
+        <li>In Telegram, open <b>@BotFather</b>, send <b>/newbot</b>, give it a name. It replies with a <b>token</b>: paste it below and save.</li>
+        <li>Open your channel → <b>Administrators</b> → <b>Add admin</b> → find your bot, allow <b>Post messages</b>.</li>
+        <li>Post any message in the channel, then press <b>Find my channel</b> here, and <b>Send a test message</b>.</li>
+      </ol>
+      <form method="POST" action="{{ url_for('admin_telegram') }}" class="flex flex-col gap-4 max-w-xl">
+        <label class="flex flex-col gap-1.5 text-sm">
+          <span class="text-ink/70">Bot token {% if tg.tg_token %}<span class="text-[#2f6b3a]">· saved</span>{% endif %}</span>
+          <input name="tg_token" type="password" autocomplete="off" class="field" placeholder="{{ 'Leave empty to keep the saved token' if tg.tg_token else '123456789:AA…' }}">
+        </label>
+        <label class="flex flex-col gap-1.5 text-sm">
+          <span class="text-ink/70">Channel (filled in by “Find my channel”, or type @channelname)</span>
+          <input name="tg_chat" value="{{ tg.tg_chat }}" class="field" placeholder="-100…">
+        </label>
+        <div class="flex flex-wrap gap-x-6 gap-y-2 text-sm">
+          {% for k, label in [('tg_orders', 'Cart orders'), ('tg_inquiries', 'Fitting requests'), ('tg_reviews', 'New reviews'), ('tg_digest', 'Morning summary of visits')] %}
+            <label class="inline-flex items-center gap-2"><input type="checkbox" name="{{ k }}" value="1" {{ 'checked' if tg[k] != '0' }}> {{ label }}</label>
+          {% endfor %}
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button type="submit" name="action" value="save" class="btn btn-dark">Save</button>
+          <button type="submit" name="action" value="find" class="btn btn-ghost" {{ 'disabled' if not tg.tg_token }}>Find my channel</button>
+          <button type="submit" name="action" value="test" class="btn btn-ghost" {{ 'disabled' if not (tg.tg_token and tg.tg_chat) }}>Send a test message</button>
+        </div>
       </form>
     </section>
 

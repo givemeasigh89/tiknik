@@ -710,6 +710,15 @@ def api_inquiry():
         (name, contact, category, message, item_id),
     )
     db.commit()
+    dress = db.execute("SELECT name FROM items WHERE id = ?", (item_id,)).fetchone() if item_id else None
+    tg_notify(db, "inquiries", "\n".join(filter(None, [
+        "<b>Заявка на примерку</b>",
+        f"{esc(name)} · {esc(contact)}",
+        f"Интересует: {esc(category)}" if category else "",
+        f"Платье: {esc(dress['name'])}" if dress else "",
+        esc(message[:800]) if message else "",
+        f'<a href="{admin_link("inbox")}">Открыть в админке</a>',
+    ])))
     return jsonify({"ok": True})
 
 
@@ -794,6 +803,16 @@ def api_order():
         (name, contact, note, json.dumps(lines, ensure_ascii=False), total),
     )
     db.commit()
+    kinds = {"buy": "покупка", "rent": "аренда"}
+    tg_notify(db, "orders", "\n".join(filter(None, [
+        f"<b>Заказ из корзины №{cur.lastrowid}</b>",
+        f"{esc(name)} · {esc(contact)}",
+        *[f"• {esc(l['name'])} — {kinds[l['kind']]}" + (f", {l['days']} дн." if l["days"] else "") +
+          (f", размер {esc(l['size'])}" if l["size"] else "") + f" — {money(l['amount'])}" for l in lines],
+        f"Итого: <b>{money(total)}</b>" if total else "",
+        esc(note[:800]) if note else "",
+        f'<a href="{admin_link("inbox")}">Открыть в админке</a>',
+    ])))
     return jsonify({"ok": True, "number": cur.lastrowid})
 
 
@@ -980,12 +999,181 @@ def api_review():
 
     db = get_db()
     first = db.execute("SELECT MIN(position) FROM reviews").fetchone()[0]
+    review_item = existing_item_id(db, request.form.get("item_id"))
     db.execute("INSERT INTO reviews (name, text, photos, item_id, position) VALUES (?,?,?,?,?)",
-               (name, text, json.dumps(saved), existing_item_id(db, request.form.get("item_id")),
-                (first if first is not None else 1) - 1))
+               (name, text, json.dumps(saved), review_item, (first if first is not None else 1) - 1))
     db.commit()
+    dress = db.execute("SELECT name FROM items WHERE id = ?", (review_item,)).fetchone() if review_item else None
+    tg_notify(db, "reviews", "\n".join(filter(None, [
+        "<b>Новый отзыв — ждёт проверки</b>",
+        esc(name) + (f" · платье {esc(dress['name'])}" if dress else "") + (f" · фото: {len(saved)}" if saved else ""),
+        esc(text[:800]),
+        f'<a href="{admin_link("reviews")}">Опубликовать в админке</a>',
+    ])))
     return jsonify({"ok": True})
 
+
+
+# ---------------------------------------------------------------------------
+# Telegram: new orders, fitting requests and reviews go to Tiknik's channel at once, and a short
+# summary of the day's visits each morning. The bot's token lives in the database (set in /admin),
+# never in the code. Sending happens in the background, so a visitor never waits for Telegram.
+# ---------------------------------------------------------------------------
+
+import html as _html
+import threading
+import urllib.parse
+import urllib.request
+
+
+def tg_settings(db):
+    return {k: get_setting(db, k, "") for k in ("tg_token", "tg_chat", "tg_orders", "tg_inquiries", "tg_reviews", "tg_digest")}
+
+
+def tg_call(token, method, params=None, timeout=10):
+    """One Telegram Bot API call; returns the decoded answer (raises on network errors)."""
+    data = urllib.parse.urlencode(params or {}).encode()
+    req = urllib.request.Request(f"https://api.telegram.org/bot{token}/{method}", data=data)
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode())
+
+
+def tg_send_now(token, chat, text):
+    return tg_call(token, "sendMessage", {"chat_id": chat, "text": text, "parse_mode": "HTML",
+                                          "disable_web_page_preview": "true"})
+
+
+def tg_notify(db, kind, text):
+    """Send `text` to the channel if Telegram is set up and this kind of message is switched on."""
+    s = tg_settings(db)
+    if not s["tg_token"] or not s["tg_chat"] or s.get(f"tg_{kind}") == "0":
+        return
+
+    def run():
+        try:
+            tg_send_now(s["tg_token"], s["tg_chat"], text)
+        except Exception as e:  # Telegram being down must never break the site
+            app.logger.warning("Telegram: %s", e)
+
+    threading.Thread(target=run, daemon=True).start()
+
+
+def esc(value):
+    return _html.escape(str(value or ""), quote=False)
+
+
+def money(amount):
+    return f"{amount:,} ֏".replace(",", " ") if amount else "цена по запросу"
+
+
+def admin_link(anchor):
+    return url_for("admin", _external=True) + "#" + anchor
+
+
+def day_summary(db, day):
+    """The visits of one day (Yerevan time), for the morning message."""
+    first = "SELECT MIN(id) AS id FROM hits WHERE event = 'view' AND day = ? GROUP BY visitor"
+    visitors = db.execute(f"SELECT COUNT(*) FROM ({first})", (day,)).fetchone()[0]
+    counts = {r["event"]: r["n"] for r in db.execute("SELECT event, COUNT(*) AS n FROM hits WHERE day = ? GROUP BY event", (day,))}
+    sources = db.execute(f"SELECT COALESCE(h.source, '—') AS k, COUNT(*) AS n FROM hits h JOIN ({first}) f ON f.id = h.id "
+                         "GROUP BY k ORDER BY n DESC LIMIT 4", (day,)).fetchall()
+    top = db.execute("SELECT i.name, COUNT(*) AS n FROM hits h JOIN items i ON i.id = h.item_id "
+                     "WHERE h.day = ? AND h.event = 'item' GROUP BY h.item_id ORDER BY n DESC LIMIT 3", (day,)).fetchall()
+    orders = db.execute("SELECT COUNT(*) FROM orders WHERE date(created_at, '+4 hours') = ?", (day,)).fetchone()[0]
+    inquiries = db.execute("SELECT COUNT(*) FROM inquiries WHERE date(created_at, '+4 hours') = ?", (day,)).fetchone()[0]
+    if not visitors and not orders and not inquiries:
+        return None  # a quiet day: no message
+    d = datetime.strptime(day, "%Y-%m-%d")
+    months = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"]
+    lines = [f"<b>Сайт за {d.day} {months[d.month - 1]}</b>",
+             f"Посетителей: <b>{visitors}</b> · просмотров: {counts.get('view', 0)}",
+             f"Открыли платья: {counts.get('item', 0)} · в корзину: {counts.get('cart', 0)}",
+             f"Заявок: {orders + inquiries} (корзина {orders}, примерка {inquiries})"]
+    if sources:
+        lines.append("Откуда: " + ", ".join(f"{esc(r['k'])} {r['n']}" for r in sources))
+    if top:
+        lines.append("Смотрели: " + ", ".join(f"{esc(r['name'])} ({r['n']})" for r in top))
+    lines.append(f'<a href="{url_for("admin_stats", _external=True)}">Вся статистика</a>')
+    return "\n".join(lines)
+
+
+_digest_checked = {"day": None}
+
+
+@app.before_request
+def morning_digest():
+    """Once a day, after 9:00 in Yerevan, the first request to the site sends yesterday's summary.
+    (No scheduler needed: any visit, or the admin opening, sets it off.)"""
+    now = datetime.now(timezone.utc) + timedelta(hours=4)
+    today = now.strftime("%Y-%m-%d")
+    if now.hour < 9 or _digest_checked["day"] == today or request.path.startswith("/static"):
+        return
+    _digest_checked["day"] = today
+    db = get_db()
+    s = tg_settings(db)
+    if not s["tg_token"] or not s["tg_chat"] or s["tg_digest"] == "0":
+        return
+    # Claim the day in the database, so two server processes never both send it.
+    claimed = db.execute("UPDATE settings SET value = ? WHERE key = 'tg_digest_day' AND value != ?", (today, today)).rowcount
+    if not claimed:
+        if db.execute("SELECT 1 FROM settings WHERE key = 'tg_digest_day'").fetchone():
+            return
+        db.execute("INSERT INTO settings (key, value) VALUES ('tg_digest_day', ?)", (today,))
+    db.commit()
+    yesterday = (now - timedelta(days=1)).strftime("%Y-%m-%d")
+    summary = day_summary(db, yesterday)
+    if summary:
+        tg_notify(db, "digest", summary)
+
+
+@app.route("/admin/telegram", methods=["POST"])
+def admin_telegram():
+    if not admin_logged_in():
+        return redirect(url_for("admin_login"))
+    db = get_db()
+    action = request.form.get("action", "save")
+
+    def put(key, value):
+        db.execute("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, value))
+
+    token = (request.form.get("tg_token") or "").strip()
+    if token:  # left empty = keep the saved one (it is never shown again)
+        put("tg_token", token)
+    chat = (request.form.get("tg_chat") or "").strip()
+    if action == "save" or chat:
+        put("tg_chat", chat)
+    for k in ("tg_orders", "tg_inquiries", "tg_reviews", "tg_digest"):
+        if action == "save":
+            put(k, "1" if request.form.get(k) else "0")
+    db.commit()
+    s = tg_settings(db)
+
+    if action == "find":
+        # The channel the bot was last added to or posted in (getUpdates shows channel posts).
+        try:
+            res = tg_call(s["tg_token"], "getUpdates", {"allowed_updates": json.dumps(["channel_post", "my_chat_member"])})
+            chats = []
+            for u in res.get("result", []):
+                c = (u.get("channel_post") or u.get("my_chat_member") or {}).get("chat")
+                if c and c.get("type") == "channel":
+                    chats.append(c)
+            if chats:
+                put("tg_chat", str(chats[-1]["id"]))
+                db.commit()
+                flash(f"Channel found: {chats[-1].get('title', '')}. Now press “Send a test message”.", "ok")
+            else:
+                flash("No channel yet. Add the bot to the channel as an admin, post any message in the channel, then press this again.", "error")
+        except Exception as e:
+            flash(f"Telegram didn't answer: {e}. Check the bot token.", "error")
+    elif action == "test":
+        try:
+            res = tg_send_now(s["tg_token"], s["tg_chat"], "✓ Tiknik: уведомления с сайта подключены.")
+            flash("Test message sent to the channel." if res.get("ok") else f"Telegram: {res.get('description')}", "ok" if res.get("ok") else "error")
+        except Exception as e:
+            flash(f"Couldn't send: {e}. Check the token and that the bot is an admin of the channel.", "error")
+    else:
+        flash("Telegram settings saved.", "ok")
+    return back_to_admin("telegram")
 
 # ---------------------------------------------------------------------------
 # Admin
@@ -1101,6 +1289,7 @@ def admin():
         usd_rate=usd_rate,
         rub_rate=rub_rate,
         rental_texts={l: get_setting(db, f"rental_text_{l}", "") for l in LANGS},
+        tg=tg_settings(db),
     )
 
 
