@@ -1077,22 +1077,34 @@ def admin_link(anchor):
     return url_for("admin", _external=True) + "#" + anchor
 
 
-def day_summary(db, day):
+MONTHS_RU = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"]
+
+
+def ru_date(day):
+    d = datetime.strptime(day, "%Y-%m-%d")
+    return f"{d.day} {MONTHS_RU[d.month - 1]}"
+
+
+def day_summary(db, day, title=None):
     """The visits of one day (Yerevan time), for the morning message."""
-    first = "SELECT MIN(id) AS id FROM hits WHERE event = 'view' AND day = ? GROUP BY visitor"
-    visitors = db.execute(f"SELECT COUNT(*) FROM ({first})", (day,)).fetchone()[0]
-    counts = {r["event"]: r["n"] for r in db.execute("SELECT event, COUNT(*) AS n FROM hits WHERE day = ? GROUP BY event", (day,))}
+    return period_summary(db, day, day, title or f"Сайт за {ru_date(day)}")
+
+
+def period_summary(db, start, end, title):
+    """Visits from `start` to `end` (Yerevan days, inclusive); None when nothing happened."""
+    rng = (start, end)
+    first = "SELECT MIN(id) AS id FROM hits WHERE event = 'view' AND day BETWEEN ? AND ? GROUP BY visitor, day"
+    visitors = db.execute(f"SELECT COUNT(*) FROM ({first})", rng).fetchone()[0]
+    counts = {r["event"]: r["n"] for r in db.execute("SELECT event, COUNT(*) AS n FROM hits WHERE day BETWEEN ? AND ? GROUP BY event", rng)}
     sources = db.execute(f"SELECT COALESCE(h.source, '—') AS k, COUNT(*) AS n FROM hits h JOIN ({first}) f ON f.id = h.id "
-                         "GROUP BY k ORDER BY n DESC LIMIT 4", (day,)).fetchall()
+                         "GROUP BY k ORDER BY n DESC LIMIT 4", rng).fetchall()
     top = db.execute("SELECT i.name, COUNT(*) AS n FROM hits h JOIN items i ON i.id = h.item_id "
-                     "WHERE h.day = ? AND h.event = 'item' GROUP BY h.item_id ORDER BY n DESC LIMIT 3", (day,)).fetchall()
-    orders = db.execute("SELECT COUNT(*) FROM orders WHERE date(created_at, '+4 hours') = ?", (day,)).fetchone()[0]
-    inquiries = db.execute("SELECT COUNT(*) FROM inquiries WHERE date(created_at, '+4 hours') = ?", (day,)).fetchone()[0]
+                     "WHERE h.day BETWEEN ? AND ? AND h.event = 'item' GROUP BY h.item_id ORDER BY n DESC LIMIT 3", rng).fetchall()
+    orders = db.execute("SELECT COUNT(*) FROM orders WHERE date(created_at, '+4 hours') BETWEEN ? AND ?", rng).fetchone()[0]
+    inquiries = db.execute("SELECT COUNT(*) FROM inquiries WHERE date(created_at, '+4 hours') BETWEEN ? AND ?", rng).fetchone()[0]
     if not visitors and not orders and not inquiries:
         return None  # a quiet day: no message
-    d = datetime.strptime(day, "%Y-%m-%d")
-    months = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"]
-    lines = [f"<b>Сайт за {d.day} {months[d.month - 1]}</b>",
+    lines = [f"<b>{title}</b>",
              f"Посетителей: <b>{visitors}</b> · просмотров: {counts.get('view', 0)}",
              f"Открыли платья: {counts.get('item', 0)} · в корзину: {counts.get('cart', 0)}",
              f"Заявок: {orders + inquiries} (корзина {orders}, примерка {inquiries})"]
@@ -1183,9 +1195,99 @@ def admin_telegram():
             flash("Test message sent to the channel." if res.get("ok") else f"Telegram: {res.get('description')}", "ok" if res.get("ok") else "error")
         except Exception as e:
             flash(f"Couldn't send: {e}. Check the token and that the bot is an admin of the channel.", "error")
+    elif action in ("commands_on", "commands_off"):
+        try:
+            if action == "commands_on":
+                secret = get_setting(db, "tg_hook_secret", "") or secrets.token_urlsafe(24)
+                put("tg_hook_secret", secret)
+                db.commit()
+                hook = url_for("tg_hook", _external=True).replace("http://", "https://", 1)
+                res = tg_call(s["tg_token"], "setWebhook", {"url": hook, "secret_token": secret,
+                              "allowed_updates": json.dumps(["channel_post", "message"])}, relay=s["tg_relay"])
+                ok_text = "Commands are on. Write /help in the channel."
+            else:
+                res = tg_call(s["tg_token"], "deleteWebhook", {}, relay=s["tg_relay"])
+                ok_text = "Commands are off."
+            flash(ok_text if res.get("ok") else f"Telegram: {res.get('description')}", "ok" if res.get("ok") else "error")
+        except Exception as e:
+            flash(f"Telegram didn't answer: {e}", "error")
     else:
         flash("Telegram settings saved.", "ok")
     return back_to_admin("telegram")
+
+
+# --- Commands in the channel: Telegram calls this address with each new channel post ---------------
+
+TG_HELP = ("<b>Команды</b>\n"
+           "/today — сегодня\n/yesterday — вчера\n/week — 7 дней\n/month — 30 дней\n"
+           "/dresses — платья за 7 дней\n/dresses30 — платья за 30 дней\n"
+           "Можно и словами: сегодня, вчера, неделя, месяц, платья.")
+
+TG_WORDS = {"сегодня": "today", "вчера": "yesterday", "неделя": "week", "месяц": "month",
+            "платья": "dresses", "help": "help", "помощь": "help", "команды": "help"}
+
+
+def dresses_summary(db, days):
+    start = (datetime.now(timezone.utc) + timedelta(hours=4) - timedelta(days=days - 1)).strftime("%Y-%m-%d")
+    rows = db.execute(
+        "SELECT h.item_id, i.name, SUM(h.event = 'item') AS opened, SUM(h.event = 'cart') AS carted "
+        "FROM hits h JOIN items i ON i.id = h.item_id WHERE h.day >= ? AND h.item_id IS NOT NULL "
+        "GROUP BY h.item_id ORDER BY opened DESC, carted DESC LIMIT 15", (start,)).fetchall()
+    asked = {r["item_id"]: r["n"] for r in db.execute(
+        "SELECT item_id, COUNT(*) AS n FROM inquiries WHERE date(created_at, '+4 hours') >= ? AND item_id IS NOT NULL "
+        "GROUP BY item_id", (start,))}
+    if not rows:
+        return f"За {days} дней платья никто не открывал."
+    lines = [f"<b>Платья за {days} дней</b>", "открыли · в корзину · примерка"]
+    for n, r in enumerate(rows, 1):
+        lines.append(f"{n}. {esc(r['name'])} — {r['opened']} · {r['carted']} · {asked.get(r['item_id'], 0)}")
+    lines.append(f'<a href="{url_for("admin_stats", _external=True)}">Вся статистика</a>')
+    return "\n".join(lines)
+
+
+def tg_command_reply(db, word):
+    today_dt = datetime.now(timezone.utc) + timedelta(hours=4)
+    today = today_dt.strftime("%Y-%m-%d")
+
+    def back(days):
+        return (today_dt - timedelta(days=days)).strftime("%Y-%m-%d")
+
+    if word == "today":
+        return day_summary(db, today, f"Сегодня, {ru_date(today)} (пока)") or "Сегодня пока никого не было."
+    if word == "yesterday":
+        return day_summary(db, back(1)) or "Вчера никого не было."
+    if word in ("week", "month"):
+        days = 7 if word == "week" else 30
+        title = f"Сайт за {days} дней ({ru_date(back(days - 1))} — {ru_date(today)})"
+        return period_summary(db, back(days - 1), today, title) or f"За {days} дней никого не было."
+    if word in ("dresses", "dresses30"):
+        return dresses_summary(db, 30 if word == "dresses30" else 7)
+    return TG_HELP
+
+
+@app.route("/tg/hook", methods=["POST"])
+def tg_hook():
+    db = get_db()
+    secret = get_setting(db, "tg_hook_secret", "")
+    if not secret or not hmac.compare_digest(request.headers.get("X-Telegram-Bot-Api-Secret-Token", ""), secret):
+        abort(403)
+    update = request.get_json(silent=True) or {}
+    msg = update.get("channel_post") or update.get("message") or {}
+    chat = msg.get("chat") or {}
+    text = (msg.get("text") or "").strip()
+    target = get_setting(db, "tg_chat", "")
+    # Only the site's own channel may ask (anyone can write to a bot privately).
+    mine = str(chat.get("id")) == target or (target.startswith("@") and "@" + (chat.get("username") or "") == target)
+    if not mine or not text:
+        return ""
+    word = text.split()[0].lower().lstrip("/").split("@")[0]
+    word = TG_WORDS.get(word, word)
+    if word not in ("today", "yesterday", "week", "month", "dresses", "dresses30", "help", "start"):
+        return ""
+    reply = tg_command_reply(db, word)
+    # Telegram accepts the answer right in the reply to its call, so no outgoing request is needed.
+    return jsonify({"method": "sendMessage", "chat_id": chat["id"], "text": reply,
+                    "parse_mode": "HTML", "disable_web_page_preview": True})
 
 # ---------------------------------------------------------------------------
 # Admin

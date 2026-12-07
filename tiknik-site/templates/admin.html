@@ -563,6 +563,13 @@
           <button type="submit" name="action" value="find" class="btn btn-ghost" {{ 'disabled' if not tg.tg_token }}>Find my channel</button>
           <button type="submit" name="action" value="test" class="btn btn-ghost" {{ 'disabled' if not (tg.tg_token and tg.tg_chat) }}>Send a test message</button>
         </div>
+        <div class="border-t border-ink/10 pt-4 text-sm text-ink/70">
+          <p class="mb-3"><b>Commands in the channel.</b> Write /today, /yesterday, /week, /month, /dresses or /help in the channel, and the bot answers with the statistics.</p>
+          <div class="flex flex-wrap gap-2">
+            <button type="submit" name="action" value="commands_on" class="btn btn-ghost" {{ 'disabled' if not (tg.tg_token and tg.tg_chat) }}>Turn on commands</button>
+            <button type="submit" name="action" value="commands_off" class="btn btn-ghost" {{ 'disabled' if not tg.tg_token }}>Turn off</button>
+          </div>
+        </div>
       </form>
     </section>
 
